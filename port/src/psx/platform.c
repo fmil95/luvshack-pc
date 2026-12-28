@@ -129,6 +129,8 @@ int psx_opt_pillarbox = 1; /* pillarbox=0 stretches the picture instead */
 int psx_opt_dither = 0;
 int psx_opt_vsync = 1;
 int psx_opt_antialias = 0;
+int psx_opt_bilinear = 1; /* scaling=bilinear (the default) or nearest */
+int psx_opt_filter = 0;   /* filter=bilinear or off: textures, hardware renderer */
 int psx_wide_w;
 int psx_vram_h = 512;
 int psx_vram_ymask = 511;
@@ -224,6 +226,14 @@ static void load_config(int argc, char **argv)
             if (strncmp(line, "scale=", 6) == 0)
             {
                 render_scale = atoi(line + 6);
+            }
+            if (strncmp(line, "scaling=", 8) == 0)
+            {
+                psx_opt_bilinear = _stricmp(line + 8, "bilinear") == 0;
+            }
+            if (strncmp(line, "filter=", 7) == 0)
+            {
+                psx_opt_filter = _stricmp(line + 7, "bilinear") == 0;
             }
             if (strncmp(line, "pillarbox=", 10) == 0)
             {
@@ -359,7 +369,7 @@ static void paint(HDC dc)
     PatBlt(dc, x + w, y, cw - x - w, h, BLACKNESS);
     frame_info.bmiHeader.biWidth = frame_w;
     frame_info.bmiHeader.biHeight = -frame_h;
-    SetStretchBltMode(dc, COLORONCOLOR);
+    SetStretchBltMode(dc, psx_opt_bilinear ? HALFTONE : COLORONCOLOR);
     SetBrushOrgEx(dc, 0, 0, NULL);
     StretchDIBits(dc, x, y, w, h, 0, 0, frame_w, frame_h, frame_pixels, &frame_info, DIB_RGB_COLORS, SRCCOPY);
 }

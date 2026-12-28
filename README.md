@@ -49,6 +49,14 @@ there when their controller is on, or when they have been given keys.
 | Square: leave, back | J or X | X |
 | Start: pause | Enter or Escape | Start |
 
+## Smoothing
+
+- **Scaling**: how the finished picture is fitted to the window. Bilinear (at first) evens
+  out the sizes of the pixels; Nearest keeps them hard.
+- **Filtering**: Bilinear smooths the drawings themselves, inside and along their outlines.
+  Off at first, as the art is flat colors and sharp lines. It needs the Direct3D 11
+  renderer and an Internal Reso above 1x.
+
 ## Widescreen
 
 The picture is 4:3, with black bars where the screen is wider. With **Hor+** as the

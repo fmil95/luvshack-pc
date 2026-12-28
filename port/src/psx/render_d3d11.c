@@ -21,7 +21,9 @@
  * the software renderer's rules at 1x and scale with it above that.
  *
  * Antialiasing (antialias=) makes VRAM a multisampled target, resolved into
- * the copy, which then also serves presents and readbacks. It takes samples
+ * the copy, which then also serves presents and readbacks. Texture filtering
+ * (filter=) blends the four texels around a sample in the shader, after the
+ * CLUT lookup, staying inside the primitive's own texels. Both take samples
  * where they really are, without the half-sample shift.
  *
  * Uploads go through a native R16_UINT texture, readbacks (StoreImage, frame
@@ -46,7 +48,7 @@
 static const char shader_src[] =
     "cbuffer C : register(b0)\n"
     "{\n"
-    "    int4 g_misc;  /* scale, rgb24, full colour (dither=0), antialiased */\n"
+    "    int4 g_misc;  /* scale, rgb24, full colour (dither=0), OPT_ bits */\n"
     "    int4 g_rect;  /* pass parameter */\n"
     "    float4 g_vp;  /* present: viewport x, y, w, h */\n"
     "    float4 g_col; /* fill colour */\n"
@@ -84,6 +86,7 @@ static const char shader_src[] =
     "    uint tex : TEXCOORD1;\n"
     "    uint clut : TEXCOORD2;\n"
     "    uint twin : TEXCOORD3;\n"
+    "    int4 lim : TEXCOORD4; /* first and last texel: u, v, u, v */\n"
     "};\n"
     "struct VO\n"
     "{\n"
@@ -93,20 +96,22 @@ static const char shader_src[] =
     "    nointerpolation uint tex : TEXCOORD1;\n"
     "    nointerpolation uint clut : TEXCOORD2;\n"
     "    nointerpolation uint twin : TEXCOORD3;\n"
+    "    nointerpolation int4 lim : TEXCOORD4;\n"
     "};\n"
     "\n"
     "VO vs_prim(VI i)\n"
     "{\n"
     "    VO o;\n"
     "    /* half a sample right and down: sample centres land on the PS1's\n"
-    "     * pixel corners (not with antialiasing) */\n"
-    "    float2 p = i.pos + (g_misc.w != 0 ? 0.0 : 0.5 / float(g_misc.x));\n"
+    "     * pixel corners (not with filtering or antialiasing) */\n"
+    "    float2 p = i.pos + ((g_misc.w & 3) != 0 ? 0.0 : 0.5 / float(g_misc.x));\n"
     "    o.pos = float4(p.x / 512.0 - 1.0, 1.0 - p.y / (VRAM_H / 2.0), 0.0, 1.0);\n"
     "    o.col = i.col;\n"
     "    o.uv = i.uv;\n"
     "    o.tex = i.tex;\n"
     "    o.clut = i.clut;\n"
     "    o.twin = i.twin;\n"
+    "    o.lim = i.lim;\n"
     "    return o;\n"
     "}\n"
     "\n"
@@ -132,8 +137,11 @@ static const char shader_src[] =
     "    int2 tp = int2(i.tex & 1023u, (i.tex >> 10) & 1023u);\n"
     "    int2 cl = int2(i.clut & 1023u, (i.clut >> 10) & 1023u);\n"
     "    uint mode = (i.tex >> 20) & 3u;\n"
-    "    u = ((u & 255) & ~mx) | (ox & mx);\n"
-    "    v = ((v & 255) & ~my) | (oy & my);\n"
+    "    if ((i.tex >> 31) == 0u) /* else on into the next page (join_pieces) */\n"
+    "    {\n"
+    "        u = ((u & 255) & ~mx) | (ox & mx);\n"
+    "        v = ((v & 255) & ~my) | (oy & my);\n"
+    "    }\n"
     "    if (mode == 0u)\n"
     "    {\n"
     "        uint w = load16(tp + int2(u >> 2, v));\n"
@@ -164,7 +172,46 @@ static const char shader_src[] =
     "    {\n"
     "        int2 n = int2(floor(i.uv + 0.001));\n"
     "        uint t = texel(i, n.x, n.y);\n"
-    "        f = rgb5(t) * 8.0;\n"
+    "        if ((g_misc.w & 1) != 0)\n"
+    "        {\n"
+    "            /* the colours of the four texels around, without the clear ones;\n"
+    "             * a sample mostly clear is clear. The nearest one seen gives the\n"
+    "             * semi-transparency bit. */\n"
+    "            int2 lo = min(i.lim.xy, n), hi = max(i.lim.zw, n);\n"
+    "            float2 c = i.uv - 0.5;\n"
+    "            int2 b = int2(floor(c));\n"
+    "            float2 fr = c - float2(b);\n"
+    "            float3 sum = float3(0.0, 0.0, 0.0);\n"
+    "            float seen = 0.0, best = 0.0;\n"
+    "            t = 0u;\n"
+    "            [unroll] for (int k = 0; k < 4; k++)\n"
+    "            {\n"
+    "                int2 o = int2(k & 1, k >> 1);\n"
+    "                int2 s = clamp(b + o, lo, hi);\n"
+    "                float2 w2 = float2(o.x != 0 ? fr.x : 1.0 - fr.x, o.y != 0 ? fr.y : 1.0 - fr.y);\n"
+    "                float w = w2.x * w2.y;\n"
+    "                uint e = texel(i, s.x, s.y);\n"
+    "                if (e != 0u)\n"
+    "                {\n"
+    "                    sum += rgb5(e) * w;\n"
+    "                    seen += w;\n"
+    "                    if (w > best)\n"
+    "                    {\n"
+    "                        best = w;\n"
+    "                        t = e;\n"
+    "                    }\n"
+    "                }\n"
+    "            }\n"
+    "            if (seen < 0.5)\n"
+    "            {\n"
+    "                discard;\n"
+    "            }\n"
+    "            f = sum / max(seen, 0.001) * 8.0;\n"
+    "        }\n"
+    "        else\n"
+    "        {\n"
+    "            f = rgb5(t) * 8.0;\n"
+    "        }\n"
     "        if (t == 0u)\n"
     "        {\n"
     "            discard;\n"
@@ -267,14 +314,22 @@ static const char shader_src[] =
     "    s = clamp(s, int2(0, 0), g_rect.zw * g_misc.x - 1) + g_rect.xy * g_misc.x;\n"
     "    float3 c = g_vram.Load(int3(s % (int2(1024, VRAM_H) * g_misc.x), 0)).rgb;\n"
     "    /* antialiased edges keep their in-between colours */\n"
-    "    return g_misc.z != 0 || g_misc.w != 0 ? saturate(c) : steps(c) / 31.0;\n"
+    "    return g_misc.z != 0 || (g_misc.w & 2) != 0 ? saturate(c) : steps(c) / 31.0;\n"
     "}\n"
     "\n"
     "float4 ps_present(float4 p : SV_Position) : SV_Target\n"
     "{\n"
     "    float2 t = saturate((p.xy - g_vp.xy) / g_vp.zw);\n"
     "    t *= float2(g_rect.zw) * (g_misc.y != 0 ? 1.0 : float(g_misc.x));\n"
-    "    return float4(shown(int2(t)), 1.0);\n"
+    "    if ((g_misc.w & 4) == 0)\n"
+    "    {\n"
+    "        return float4(shown(int2(t)), 1.0);\n"
+    "    }\n"
+    "    t -= 0.5;\n"
+    "    int2 b = int2(floor(t));\n"
+    "    float2 f = t - float2(b);\n"
+    "    return float4(lerp(lerp(shown(b), shown(b + int2(1, 0)), f.x),\n"
+    "                       lerp(shown(b + int2(0, 1)), shown(b + int2(1, 1)), f.x), f.y), 1.0);\n"
     "}\n";
 
 /* ---- state ------------------------------------------------------------------------- */
@@ -287,6 +342,7 @@ typedef struct
     uint32_t tex;  /* tpage x | tpage y << 10 | mode << 20 | flags << 22 */
     uint32_t clut; /* x | y << 10 */
     uint32_t twin; /* mask x | mask y << 8 | offset x << 16 | offset y << 24 */
+    int16_t lim[4]; /* first and last texel used: u, v, u, v */
 } Vtx;
 
 /* flags in Vtx.tex, the shader's `fl` */
@@ -295,7 +351,13 @@ typedef struct
 #define FL_SEMI 4
 #define FL_DITHER 32
 #define FL_SET_MASK 64
+#define FL_JOINED 512 /* its picture goes on in the next page (join_pieces) */
 /* << 3: blending mode; << 7: pass (0 every pixel, 1 opaque texels, 2 semi) */
+
+/* Consts.misc[3], the shader's g_misc.w */
+#define OPT_FILTER 1   /* filter=bilinear */
+#define OPT_MSAA 2     /* antialias=2, 4 or 8 */
+#define OPT_BILINEAR 4 /* scaling=bilinear */
 
 enum
 {
@@ -443,6 +505,7 @@ static int create_objects(void)
         {"TEXCOORD", 1, DXGI_FORMAT_R32_UINT, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 2, DXGI_FORMAT_R32_UINT, 0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 3, DXGI_FORMAT_R32_UINT, 0, 36, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 4, DXGI_FORMAT_R16G16B16A16_SINT, 0, 40, D3D11_INPUT_PER_VERTEX_DATA, 0},
     };
     static const float zero[4] = {0, 0, 0, 0};
     D3D11_BUFFER_DESC bd;
@@ -579,8 +642,9 @@ int d3d_init(int s)
         psx_log("d3d11: setup failed\n");
         return 0;
     }
-    psx_log("renderer: Direct3D 11, feature level %x.%x, VRAM at %dx (%dx%d), %dx antialiasing\n",
-            (level >> 12) & 0xF, (level >> 8) & 0xF, scale, vram_w, vram_h, samples > 1 ? samples : 0);
+    psx_log("renderer: Direct3D 11, feature level %x.%x, VRAM at %dx (%dx%d), %dx antialiasing, %s textures, %s scaling\n",
+            (level >> 12) & 0xF, (level >> 8) & 0xF, scale, vram_w, vram_h, samples > 1 ? samples : 0,
+            psx_opt_filter ? "bilinear" : "nearest", psx_opt_bilinear ? "bilinear" : "nearest");
     return 1;
 }
 
@@ -598,7 +662,8 @@ static void set_consts(const Consts *c)
          * of the PS1's 5 bits a channel, which bands without the dither.
          * Texels and uploads are still exact n/31 and read back as 5 bits. */
         ((Consts *)m.pData)->misc[2] = !psx_opt_dither;
-        ((Consts *)m.pData)->misc[3] = samples > 1;
+        ((Consts *)m.pData)->misc[3] = (psx_opt_filter ? OPT_FILTER : 0) | (samples > 1 ? OPT_MSAA : 0) |
+                                       (psx_opt_bilinear ? OPT_BILINEAR : 0);
         ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)cb, 0);
     }
 }
@@ -662,6 +727,74 @@ static void draw_ranges(void)
     }
 }
 
+/* The game cuts its larger pictures where a texture page ends, 256 texels. With
+ * filtering each piece kept to its own texels the cut would show, so pieces that
+ * lie side by side on the screen as they do in VRAM may use one texel of the other. */
+#define MAX_PIECES 4096
+typedef struct
+{
+    int at;             /* its triangle in verts */
+    int x0, y0, x1, y1; /* on the screen */
+    int u0, v0, u1, v1; /* in VRAM, in texels; u1, v1: the first ones after it */
+} Piece;
+static Piece pieces_drawn[MAX_PIECES];
+static int npieces;
+
+/* side: 0 to 3 for the limit in Vtx.lim to move */
+static void open_side(const Piece *p, int side)
+{
+    int i;
+
+    for (i = 0; i < 3; i++)
+    {
+        Vtx *o = &verts[p->at + i];
+
+        o->lim[side] = side < 2 ? -1 : 256;
+        o->tex |= (uint32_t)FL_JOINED << 22;
+    }
+}
+
+/* Does a piece up to `end` go on in the one from `start`? One that is drawn at another
+ * size ends at 255, a texel short (add_piece knows only those of their own size). */
+static int goes_on(int end, int last, int start)
+{
+    return (last == 255 && end == start) || (last == 254 && end + 1 == start);
+}
+
+static void join_pieces(void)
+{
+    int i, k;
+
+    for (i = 0; i < npieces; i++)
+    {
+        const Piece *a = &pieces_drawn[i];
+        const Vtx *va = &verts[a->at];
+        int u = va->lim[2], v = va->lim[3]; /* open_side changes them */
+
+        for (k = 0; (u >= 254 || v >= 254) && k < npieces; k++)
+        {
+            const Piece *b = &pieces_drawn[k];
+            const Vtx *vb1 = &verts[b->at];
+
+            if (va->clut != vb1->clut || ((va->tex ^ vb1->tex) >> 20 & 3) != 0)
+            {
+                continue;
+            }
+            if (a->x1 == b->x0 && goes_on(a->u1, u, b->u0) && a->y0 == b->y0 && a->y1 == b->y1 && a->v0 == b->v0)
+            {
+                open_side(a, 2);
+                open_side(b, 0);
+            }
+            if (a->y1 == b->y0 && goes_on(a->v1, v, b->v0) && a->x0 == b->x0 && a->x1 == b->x1 && a->u0 == b->u0)
+            {
+                open_side(a, 3);
+                open_side(b, 1);
+            }
+        }
+    }
+    npieces = 0;
+}
+
 /* Draws the batched primitives. */
 static void flush(void)
 {
@@ -674,6 +807,7 @@ static void flush(void)
         nranges = 0;
         return;
     }
+    join_pieces();
     if (FAILED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)vb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)))
     {
         nverts = nranges = 0;
@@ -875,6 +1009,9 @@ static void words(const GpuState *st, int pass, uint32_t w[3])
            ((uint32_t)(st->tw_off_y & 255) << 24);
 }
 
+#define MIN3(a, b, c) ((a) < (b) ? ((a) < (c) ? (a) : (c)) : ((b) < (c) ? (b) : (c)))
+#define MAX3(a, b, c) ((a) > (b) ? ((a) > (c) ? (a) : (c)) : ((b) > (c) ? (b) : (c)))
+
 static void put(Vtx *o, const uint32_t w[3], float x, float y, const GpuVertex *col, float u, float v)
 {
     o->x = x;
@@ -887,6 +1024,75 @@ static void put(Vtx *o, const uint32_t w[3], float x, float y, const GpuVertex *
     o->tex = w[0];
     o->clut = w[1];
     o->twin = w[2];
+    memset(o->lim, 0, sizeof(o->lim));
+}
+
+/* The texels a primitive may use, for filtering: from..to in both directions. A
+ * polygon's or rectangle's right and bottom edges are not drawn, so the last
+ * texel is the one before `to`. */
+static void set_limits(Vtx *o, int n, int u0, int v0, int u1, int v1)
+{
+    int i;
+
+    for (i = 0; i < n; i++)
+    {
+        o[i].lim[0] = (int16_t)u0;
+        o[i].lim[1] = (int16_t)v0;
+        o[i].lim[2] = (int16_t)(u1 > u0 ? u1 - 1 : u0);
+        o[i].lim[3] = (int16_t)(v1 > v0 ? v1 - 1 : v0);
+    }
+}
+
+/* Half of an upright picture: notes it for join_pieces when it touches the edge of its page. */
+static void add_piece(const GpuState *st, Vtx *o)
+{
+    int x0 = (int)MIN3(o[0].x, o[1].x, o[2].x), x1 = (int)MAX3(o[0].x, o[1].x, o[2].x);
+    int y0 = (int)MIN3(o[0].y, o[1].y, o[2].y), y1 = (int)MAX3(o[0].y, o[1].y, o[2].y);
+    int u0 = (int)MIN3(o[0].u, o[1].u, o[2].u), u1 = (int)MAX3(o[0].u, o[1].u, o[2].u);
+    int v0 = (int)MIN3(o[0].v, o[1].v, o[2].v), v1 = (int)MAX3(o[0].v, o[1].v, o[2].v);
+    int shift = st->tex_mode == 0 ? 2 : st->tex_mode == 1 ? 1 : 0;
+    Piece *p;
+    int i;
+
+    for (i = 0; i < 3; i++)
+    {
+        if ((o[i].x != x0 || o[i].u != u0) && (o[i].x != x1 || o[i].u != u1))
+        {
+            return;
+        }
+        if ((o[i].y != y0 || o[i].v != v0) && (o[i].y != y1 || o[i].v != v1))
+        {
+            return;
+        }
+    }
+    /* a coordinate cannot be 256, so a picture up to the edge ends at 255, a texel short */
+    if (u1 == 255 && x1 - x0 == u1 - u0 + 1)
+    {
+        u1 = 256;
+    }
+    if (v1 == 255 && y1 - y0 == v1 - v0 + 1)
+    {
+        v1 = 256;
+    }
+    for (i = 0; i < 3; i++)
+    {
+        o[i].lim[2] = (int16_t)(u1 - 1);
+        o[i].lim[3] = (int16_t)(v1 - 1);
+    }
+    if ((u0 != 0 && v0 != 0 && u1 != 256 && v1 != 256) || st->tw_mask_x || st->tw_mask_y || npieces == MAX_PIECES)
+    {
+        return;
+    }
+    p = &pieces_drawn[npieces++];
+    p->at = (int)(o - verts);
+    p->x0 = x0;
+    p->y0 = y0;
+    p->x1 = x1;
+    p->y1 = y1;
+    p->u0 = (st->tpage_x << shift) + u0;
+    p->u1 = (st->tpage_x << shift) + u1;
+    p->v0 = st->tpage_y + v0;
+    p->v1 = st->tpage_y + v1;
 }
 
 /* Clips a bounding box to the draw area; returns 0 when nothing is left. */
@@ -898,9 +1104,6 @@ static int clip_box(const GpuState *st, int *x0, int *y0, int *x1, int *y1)
     if (*y1 > st->clip_y1) *y1 = st->clip_y1;
     return *x0 <= *x1 && *y0 <= *y1;
 }
-
-#define MIN3(a, b, c) ((a) < (b) ? ((a) < (c) ? (a) : (c)) : ((b) < (c) ? (b) : (c)))
-#define MAX3(a, b, c) ((a) > (b) ? ((a) > (c) ? (a) : (c)) : ((b) > (c) ? (b) : (c)))
 
 void d3d_triangle(const GpuState *st, const GpuVertex *a, const GpuVertex *b, const GpuVertex *c)
 {
@@ -929,6 +1132,11 @@ void d3d_triangle(const GpuState *st, const GpuVertex *a, const GpuVertex *b, co
         put(&o[0], w, (float)a->x, (float)a->y, a, a->u, a->v);
         put(&o[1], w, (float)b->x, (float)b->y, st->gouraud ? b : a, b->u, b->v);
         put(&o[2], w, (float)c->x, (float)c->y, st->gouraud ? c : a, c->u, c->v);
+        if (st->textured && psx_opt_filter)
+        {
+            set_limits(o, 3, MIN3(a->u, b->u, c->u), MIN3(a->v, b->v, c->v), MAX3(a->u, b->u, c->u), MAX3(a->v, b->v, c->v));
+            add_piece(st, o);
+        }
     }
     give_lock();
 }
@@ -946,6 +1154,7 @@ static void quad(const GpuState *st, int blend, int pass, float x0, float y0, fl
     put(&o[3], w, x1, y0, col, u1, v0);
     put(&o[4], w, x1, y1, col, u1, v1);
     put(&o[5], w, x0, y1, col, u0, v1);
+    set_limits(o, 6, (int)u0, (int)v0, (int)u1, (int)v1);
 }
 
 void d3d_rect(const GpuState *st, int x, int y, int w, int h, const GpuVertex *c)

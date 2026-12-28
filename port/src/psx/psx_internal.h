@@ -124,7 +124,7 @@ extern int psx_vram_ymask; /* what a line number wraps at: 511 or 1023 */
 extern int psx_opt_pillarbox; /* pillarbox=: 1 keeps 4:3 with bars, 0 stretches to the window */
 extern int psx_opt_dither;    /* dither=: 0 turns off the PS1's dithering of shaded polygons */
 void psx_quit(void); /* closes the game */
-extern int psx_opt_antialias; /* antialias=: 0, 2, 4 or 8 samples a pixel (hardware renderer) */
+extern int psx_opt_antialias, psx_opt_bilinear, psx_opt_filter; /* antialias=: 0, 2, 4 or 8 samples a pixel (hardware renderer) */
 extern int psx_opt_vsync;     /* vsync=: 1 waits for the monitor's refresh (hardware renderer) */
 /* Where in a window of cw x ch a frame of w x h goes (platform.c). */
 void psx_fit(int cw, int ch, int w, int h, int *vx, int *vy, int *vw, int *vh);

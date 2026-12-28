@@ -9,6 +9,8 @@
  *     that scroll show more at the sides to fill a screen wider than 4:3
  *   resolution=WIDTHxHEIGHT@HZ
  *   renderer=software | hardware
+ *   scaling=nearest | bilinear: how the picture is scaled to the window
+ *   filter=off | bilinear: texture filtering (hardware renderer)
  *   antialias=0 | 2 | 4 | 8: samples a pixel (hardware renderer)
  *   scale=0 (auto) | 1..8: the hardware renderer's internal resolution
  * and those of the controls (controls.c, ../psx/binds.c).
@@ -40,6 +42,8 @@ enum
     ID_SCALE,
     ID_DITHER,
     ID_VSYNC,
+    ID_SCALING,
+    ID_FILTER,
     ID_ANTIALIAS,
     ID_KEYS,
     ID_JOYSTICK,
@@ -52,6 +56,10 @@ static const char *const display_names[] = {"Fullscreen", "Hor+", "Borderless", 
 #define DISPLAYS 4
 static const char *const renderer_keys[] = {"software", "hardware"};
 static const char *const renderer_names[] = {"Software", "Direct3D 11"};
+static const char *const scaling_keys[] = {"nearest", "bilinear"};
+static const char *const scaling_names[] = {"Nearest", "Bilinear"};
+static const char *const filter_keys[] = {"off", "bilinear"};
+static const char *const filter_names[] = {"Off", "Bilinear"};
 static const char *const antialias_keys[] = {"0", "2", "4", "8"};
 static const char *const antialias_names[] = {"Off", "x2", "x4", "x8"};
 static const char *const scale_keys[] = {"0", "1", "2", "3", "4", "5", "6", "7", "8"};
@@ -75,7 +83,7 @@ static HWND dither_check, vsync_check;
 static HWND version_text, update_button, play_button;
 static int starting; /* the game was started and its window is not there yet */
 static int updating; /* 1: looking for an update, 2: installing it */
-static HWND antialias_box;
+static HWND scaling_box, filter_box, antialias_box;
 static HFONT ui_font;
 static int dpi = 96;
 
@@ -195,7 +203,8 @@ static int ini_save(const char *disc, const char *display, const char *resolutio
             if (strncmp(line, "disc=", 5) == 0 || strncmp(line, "display=", 8) == 0 || strncmp(line, "resolution=", 11) == 0 ||
                 strncmp(line, "renderer=", 9) == 0 || strncmp(line, "scale=", 6) == 0 ||
                 strncmp(line, "dither=", 7) == 0 ||
-                strncmp(line, "vsync=", 6) == 0 || strncmp(line, "antialias=", 10) == 0)
+                strncmp(line, "vsync=", 6) == 0 || strncmp(line, "antialias=", 10) == 0 ||
+                strncmp(line, "scaling=", 8) == 0 || strncmp(line, "filter=", 7) == 0)
             {
                 continue;
             }
@@ -225,7 +234,8 @@ static int ini_save(const char *disc, const char *display, const char *resolutio
     }
     fprintf(f, "display=%s\nresolution=%s\nrenderer=%s\nscale=%s\ndither=%d\nvsync=%d\n", display,
             resolution, renderer, scale_key, checked(dither_check), checked(vsync_check));
-    fprintf(f, "antialias=%s\n", picked(antialias_box, antialias_keys));
+    fprintf(f, "scaling=%s\nfilter=%s\nantialias=%s\n", picked(scaling_box, scaling_keys), picked(filter_box, filter_keys),
+            picked(antialias_box, antialias_keys));
     fclose(f);
     return 1;
 }
@@ -267,6 +277,7 @@ static void update_enabled(void)
 
     /* the software renderer draws at the PS1's own resolution */
     EnableWindow(scale_box, hardware);
+    EnableWindow(filter_box, hardware);
     EnableWindow(antialias_box, hardware);
     /* the software renderer paints through GDI, which cannot wait for the refresh */
     EnableWindow(vsync_check, hardware);
@@ -342,6 +353,8 @@ static void fill_controls(void)
     ini_get("scale", value, sizeof(value));
     SendMessageA(scale_box, CB_SETCURSEL, find_key(scale_keys, 9, value, 0), 0); /* default: auto */
 
+    fill_box(scaling_box, scaling_names, scaling_keys, 2, "scaling", "bilinear");
+    fill_box(filter_box, filter_names, filter_keys, 2, "filter", "off");
     fill_box(antialias_box, antialias_names, antialias_keys, 4, "antialias", "0");
 
     ini_get("dither", value, sizeof(value));
@@ -567,7 +580,7 @@ static HWND add(HWND parent, const char *cls, const char *text, DWORD style, int
 }
 
 #define WIDTH   500
-#define HEIGHT  374
+#define HEIGHT  442
 #define GROUP_W (WIDTH - 24)
 
 static void create_controls(HWND hwnd)
@@ -576,7 +589,7 @@ static void create_controls(HWND hwnd)
     const int lx = 24, cx = 120, cw = 356, row = 34;
     int y = 40;
 
-    add(hwnd, "BUTTON", "Video", BS_GROUPBOX, 12, 10, GROUP_W, 238, 0);
+    add(hwnd, "BUTTON", "Video", BS_GROUPBOX, 12, 10, GROUP_W, 306, 0);
     add(hwnd, "STATIC", "Renderer", SS_LEFT, lx, y + 4, 90, 20, 0);
     renderer_box = add(hwnd, "COMBOBOX", "", combo, cx, y, cw, 200, ID_RENDERER);
     y += row;
@@ -586,8 +599,14 @@ static void create_controls(HWND hwnd)
     add(hwnd, "STATIC", "Resolution", SS_LEFT, lx, y + 4, 90, 20, 0);
     resolution_box = add(hwnd, "COMBOBOX", "", combo, cx, y, cw, 400, ID_RESOLUTION);
     y += row;
+    add(hwnd, "STATIC", "Scaling", SS_LEFT, lx, y + 4, 90, 20, 0);
+    scaling_box = add(hwnd, "COMBOBOX", "", combo, cx, y, cw, 200, ID_SCALING);
+    y += row;
     add(hwnd, "STATIC", "Internal Reso", SS_LEFT, lx, y + 4, 90, 20, 0);
     scale_box = add(hwnd, "COMBOBOX", "", combo, cx, y, cw, 300, ID_SCALE);
+    y += row;
+    add(hwnd, "STATIC", "Filtering", SS_LEFT, lx, y + 4, 90, 20, 0);
+    filter_box = add(hwnd, "COMBOBOX", "", combo, cx, y, cw, 200, ID_FILTER);
     y += row;
     add(hwnd, "STATIC", "Antialiasing", SS_LEFT, lx, y + 4, 90, 20, 0);
     antialias_box = add(hwnd, "COMBOBOX", "", combo, cx, y, cw, 200, ID_ANTIALIAS);
@@ -595,14 +614,14 @@ static void create_controls(HWND hwnd)
     vsync_check = add(hwnd, "BUTTON", "VSync", BS_AUTOCHECKBOX | WS_TABSTOP, cx, y + 2, 100, 20, ID_VSYNC);
     dither_check = add(hwnd, "BUTTON", "Dithering", BS_AUTOCHECKBOX | WS_TABSTOP, cx + 182, y + 2, 100, 20, ID_DITHER);
 
-    add(hwnd, "BUTTON", "Game", BS_GROUPBOX, 12, 258, GROUP_W, 62, 0);
-    add(hwnd, "STATIC", "Controls", SS_LEFT, lx, 288, 90, 20, 0);
-    add(hwnd, "BUTTON", "Keyboard and Mouse", BS_PUSHBUTTON | WS_TABSTOP, cx, 283, 174, 25, ID_KEYS);
-    add(hwnd, "BUTTON", "Joystick", BS_PUSHBUTTON | WS_TABSTOP, cx + 182, 283, 174, 25, ID_JOYSTICK);
+    add(hwnd, "BUTTON", "Game", BS_GROUPBOX, 12, 326, GROUP_W, 62, 0);
+    add(hwnd, "STATIC", "Controls", SS_LEFT, lx, 356, 90, 20, 0);
+    add(hwnd, "BUTTON", "Keyboard and Mouse", BS_PUSHBUTTON | WS_TABSTOP, cx, 351, 174, 25, ID_KEYS);
+    add(hwnd, "BUTTON", "Joystick", BS_PUSHBUTTON | WS_TABSTOP, cx + 182, 351, 174, 25, ID_JOYSTICK);
 
-    version_text = add(hwnd, "STATIC", PORT_VERSION, SS_LEFT | SS_NOPREFIX, 14, 344, 200, 18, 0);
-    update_button = add(hwnd, "BUTTON", "Update", BS_PUSHBUTTON | WS_TABSTOP, WIDTH - 200, 334, 90, 28, ID_UPDATE);
-    play_button = add(hwnd, "BUTTON", "Play", BS_DEFPUSHBUTTON | WS_TABSTOP, WIDTH - 102, 334, 90, 28, ID_PLAY);
+    version_text = add(hwnd, "STATIC", PORT_VERSION, SS_LEFT | SS_NOPREFIX, 14, 412, 200, 18, 0);
+    update_button = add(hwnd, "BUTTON", "Update", BS_PUSHBUTTON | WS_TABSTOP, WIDTH - 200, 402, 90, 28, ID_UPDATE);
+    play_button = add(hwnd, "BUTTON", "Play", BS_DEFPUSHBUTTON | WS_TABSTOP, WIDTH - 102, 402, 90, 28, ID_PLAY);
     fill_controls();
 }
 
