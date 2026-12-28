@@ -21,6 +21,11 @@ PSXAPI void psx_fatal(const char *fmt, ...);
  * "SLUS_009.97;1") into `dst`. Returns 0 if it cannot. */
 PSXAPI int psx_read_disc_file(const char *name, unsigned int offset, void *dst, unsigned int size);
 
+/* Hor+: how wide the picture is (320 when it is off), and where in VRAM
+ * its buffer i (0 or 1) is. */
+PSXAPI int psx_wide_width(void);
+PSXAPI void psx_wide_buffer(int i, int *x, int *y);
+
 /* The number after `key=` in luvshack.ini, or `fallback`. */
 PSXAPI int psx_setting(const char *key, int fallback);
 

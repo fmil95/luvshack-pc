@@ -5,7 +5,8 @@
  * luvshack.ini keys written here (the game reads them in platform.c):
  *   disc=PATH of the Luv Shack (USA) .cue or .bin, or of a folder with it: the disk
  *     folder next to the launcher at first (../psx/disc.c). Asked for when it is not found
- *   display=windowed | fullscreen | borderless
+ *   display=windowed | fullscreen | borderless | horplus: borderless, and the minigames
+ *     that scroll show more at the sides to fill a screen wider than 4:3
  *   resolution=WIDTHxHEIGHT@HZ
  *   renderer=software | hardware
  *   antialias=0 | 2 | 4 | 8: samples a pixel (hardware renderer)
@@ -46,9 +47,9 @@ enum
     ID_PLAY
 };
 
-static const char *const display_keys[] = {"fullscreen", "borderless", "windowed"};
-static const char *const display_names[] = {"Fullscreen", "Borderless", "Windowed"};
-#define DISPLAYS 3
+static const char *const display_keys[] = {"fullscreen", "horplus", "borderless", "windowed"};
+static const char *const display_names[] = {"Fullscreen", "Hor+", "Borderless", "Windowed"};
+#define DISPLAYS 4
 static const char *const renderer_keys[] = {"software", "hardware"};
 static const char *const renderer_names[] = {"Software", "Direct3D 11"};
 static const char *const antialias_keys[] = {"0", "2", "4", "8"};
@@ -66,7 +67,7 @@ static int mode_count;
 
 static char ini_path[MAX_PATH];
 static char exe_dir[MAX_PATH];
-#define DEFAULT_DISPLAY 1 /* borderless */
+#define DEFAULT_DISPLAY 1 /* Hor+ */
 #define TITLE "South Park: Chef's Luv Shack"
 
 static HWND display_box, resolution_box, renderer_box, scale_box;

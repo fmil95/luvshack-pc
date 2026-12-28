@@ -11,7 +11,7 @@
 
 #include "psx_internal.h"
 
-static uint16_t vram[1024 * VRAM_H];
+static uint16_t vram[1024 * VRAM_MAX_H];
 
 void soft_init(void)
 {
@@ -24,7 +24,7 @@ void soft_fill(int x, int y, int w, int h, uint16_t color)
 
     for (j = 0; j < h; j++)
     {
-        uint16_t *row = &vram[((y + j) & VRAM_YMASK) * 1024];
+        uint16_t *row = &vram[((y + j) & psx_vram_ymask) * 1024];
         for (i = 0; i < w; i++)
         {
             row[(x + i) & 1023] = color;
@@ -51,18 +51,18 @@ static uint16_t fetch(const GpuState *s, int u, int v)
     {
         case 0:
         {
-            uint16_t w = vram[((s->tpage_y + v) & VRAM_YMASK) * 1024 + ((s->tpage_x + (u >> 2)) & 1023)];
+            uint16_t w = vram[((s->tpage_y + v) & psx_vram_ymask) * 1024 + ((s->tpage_x + (u >> 2)) & 1023)];
             int idx = (w >> ((u & 3) * 4)) & 0xF;
             return vram[s->clut_y * 1024 + ((s->clut_x + idx) & 1023)];
         }
         case 1:
         {
-            uint16_t w = vram[((s->tpage_y + v) & VRAM_YMASK) * 1024 + ((s->tpage_x + (u >> 1)) & 1023)];
+            uint16_t w = vram[((s->tpage_y + v) & psx_vram_ymask) * 1024 + ((s->tpage_x + (u >> 1)) & 1023)];
             int idx = (w >> ((u & 1) * 8)) & 0xFF;
             return vram[s->clut_y * 1024 + ((s->clut_x + idx) & 1023)];
         }
         default:
-            return vram[((s->tpage_y + v) & VRAM_YMASK) * 1024 + ((s->tpage_x + u) & 1023)];
+            return vram[((s->tpage_y + v) & psx_vram_ymask) * 1024 + ((s->tpage_x + u) & 1023)];
     }
 }
 
@@ -321,7 +321,7 @@ void render_convert(const uint16_t *src, uint32_t *dst, int dst_pitch, int x, in
 
     for (j = 0; j < h; j++)
     {
-        const uint16_t *row = &src[((y + j) & VRAM_YMASK) * 1024];
+        const uint16_t *row = &src[((y + j) & psx_vram_ymask) * 1024];
         uint32_t *out = &dst[j * dst_pitch];
         if (rgb24)
         {
@@ -361,7 +361,7 @@ void soft_load(int x, int y, int w, int h, const uint16_t *src)
     {
         for (i = 0; i < w; i++)
         {
-            vram[((y + j) & VRAM_YMASK) * 1024 + ((x + i) & 1023)] = *src++;
+            vram[((y + j) & psx_vram_ymask) * 1024 + ((x + i) & 1023)] = *src++;
         }
     }
 }
@@ -374,7 +374,7 @@ void soft_store(int x, int y, int w, int h, uint16_t *dst)
     {
         for (i = 0; i < w; i++)
         {
-            *dst++ = vram[((y + j) & VRAM_YMASK) * 1024 + ((x + i) & 1023)];
+            *dst++ = vram[((y + j) & psx_vram_ymask) * 1024 + ((x + i) & 1023)];
         }
     }
 }

@@ -34,6 +34,18 @@ extern __declspec(align(16)) unsigned char pc_scratch[0x400];
  * D_8004644C, the running one, with its data as on the disc. */
 void pc_load_overlay(const char *path);
 
+/* Hor+: three minigames show more of their world at the sides (wide.c); the
+ * rest of the game is pictures as wide as the PS1's screen, and stays so. */
+extern int pc_side;      /* pixels past each edge in the picture being made, 0 if not wide */
+extern int pc_next_side; /* the same for the next picture */
+void pc_wide_minigame(int id);          /* the minigame that starts; -1 at its end */
+void pc_repeat(void *node, float period); /* scenery that comes again every `period` pixels */
+int pc_period(void *node);              /* its period, 0 if it has none */
+int pc_pixel(float x);  /* the pixel of a position: in a wide picture also one left of 0 is rounded down */
+float pc_margin(void);  /* how far past the PS1's edge the wide picture's is, in its widths */
+extern __declspec(dllimport) int psx_wide_width(void);
+extern __declspec(dllimport) void psx_wide_buffer(int i, int *x, int *y);
+
 /* How one item of a list names the next: words from here (libgpu.h) */
 extern __declspec(dllimport) unsigned char *psx_prim_base;
 #define PC_LINK(item) ((unsigned int)((unsigned char *)(item) - psx_prim_base) >> 2)

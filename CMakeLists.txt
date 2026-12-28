@@ -124,6 +124,7 @@ target_compile_options(game PRIVATE
 add_executable(luvshack WIN32
     ${PORT}/src/game/main.c
     ${PORT}/src/game/overlays.c
+    ${PORT}/src/game/wide.c
     ${GEN}/overlay_calls.asm
     $<TARGET_OBJECTS:game>)
 add_dependencies(luvshack overlay_names)

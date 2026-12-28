@@ -344,17 +344,20 @@ static Vtx verts[MAX_VERTS];
 static int nverts;
 static Range ranges[MAX_RANGES];
 static int nranges;
-static uint32_t dirty[VRAM_H / 32]; /* 32x32 blocks drawn since the copy: bit x/32 of row y/32 */
-static uint16_t readback_buf[1024 * VRAM_H];
+static uint32_t dirty[VRAM_MAX_H / 32]; /* 32x32 blocks drawn since the copy: bit x/32 of row y/32 */
+static uint16_t readback_buf[1024 * VRAM_MAX_H];
 
 /* ---- setup ------------------------------------------------------------------------- */
 
 static ID3DBlob *compile(const char *entry, const char *target)
 {
     ID3DBlob *code = NULL, *err = NULL;
-    static const D3D_SHADER_MACRO defs[] = {{"VRAM_H", "512"}, {"VRAM_YMASK", "511"}, {NULL, NULL}};
+    char lines[16], mask[16];
+    const D3D_SHADER_MACRO defs[] = {{"VRAM_H", lines}, {"VRAM_YMASK", mask}, {NULL, NULL}};
     HRESULT hr;
 
+    snprintf(lines, sizeof(lines), "%d", psx_vram_h);
+    snprintf(mask, sizeof(mask), "%d", psx_vram_ymask);
     hr = D3DCompile(shader_src, sizeof(shader_src) - 1, "render_d3d11", defs, NULL, entry, target,
                     D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
     if (FAILED(hr))
@@ -466,9 +469,9 @@ static int create_objects(void)
                        D3D11_USAGE_DEFAULT, 0, &vram_tex)) ||
         !make_texture(vram_w, vram_h, 1, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0,
                       &read_tex) ||
-        !make_texture(1024, VRAM_H, 1, DXGI_FORMAT_R16_UINT, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, &upload_tex) ||
-        !make_texture(1024, VRAM_H, 1, DXGI_FORMAT_R16_UINT, D3D11_BIND_RENDER_TARGET, D3D11_USAGE_DEFAULT, 0, &enc_tex) ||
-        !make_texture(1024, VRAM_H, 1, DXGI_FORMAT_R16_UINT, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ, &staging_tex))
+        !make_texture(1024, psx_vram_h, 1, DXGI_FORMAT_R16_UINT, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, &upload_tex) ||
+        !make_texture(1024, psx_vram_h, 1, DXGI_FORMAT_R16_UINT, D3D11_BIND_RENDER_TARGET, D3D11_USAGE_DEFAULT, 0, &enc_tex) ||
+        !make_texture(1024, psx_vram_h, 1, DXGI_FORMAT_R16_UINT, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ, &staging_tex))
     {
         psx_log("d3d11: cannot create the VRAM textures (%dx%d)\n", vram_w, vram_h);
         return 0;
@@ -560,7 +563,7 @@ int d3d_init(int s)
     InitializeCriticalSection(&lock);
     scale = s < 1 ? 1 : s > 8 ? 8 : s;
     vram_w = 1024 * scale;
-    vram_h = VRAM_H * scale;
+    vram_h = psx_vram_h * scale;
     hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, flags, levels, 3, D3D11_SDK_VERSION, &dev, &level, &ctx);
     if (FAILED(hr) && flags != 0)
     {
@@ -698,12 +701,12 @@ static void mark_dirty(int x, int y, int w, int h)
     int bx, by;
 
     x &= 1023;
-    y &= VRAM_YMASK;
+    y &= psx_vram_ymask;
     for (by = y >> 5; by <= (y + h - 1) >> 5; by++)
     {
         for (bx = x >> 5; bx <= (x + w - 1) >> 5; bx++)
         {
-            dirty[by & (VRAM_YMASK >> 5)] |= 1u << (bx & 31);
+            dirty[by & (psx_vram_ymask >> 5)] |= 1u << (bx & 31);
         }
     }
 }
@@ -713,12 +716,12 @@ static int is_dirty(int x, int y, int w, int h)
     int bx, by;
 
     x &= 1023;
-    y &= VRAM_YMASK;
+    y &= psx_vram_ymask;
     for (by = y >> 5; by <= (y + h - 1) >> 5; by++)
     {
         for (bx = x >> 5; bx <= (x + w - 1) >> 5; bx++)
         {
-            if (dirty[by & (VRAM_YMASK >> 5)] & (1u << (bx & 31)))
+            if (dirty[by & (psx_vram_ymask >> 5)] & (1u << (bx & 31)))
             {
                 return 1;
             }
@@ -743,7 +746,7 @@ static ID3D11ShaderResourceView *whole_vram(void)
         flush();
         return vram_srv;
     }
-    if (is_dirty(0, 0, 1024, VRAM_H))
+    if (is_dirty(0, 0, 1024, psx_vram_h))
     {
         sync_read();
     }
@@ -1020,15 +1023,15 @@ static void pieces(int x, int y, int w, int h, PieceFn fn, void *arg)
     int w0, h0;
 
     x &= 1023;
-    y &= VRAM_YMASK;
+    y &= psx_vram_ymask;
     if (w > 1024) w = 1024;
-    if (h > VRAM_H) h = VRAM_H;
+    if (h > psx_vram_h) h = psx_vram_h;
     if (w <= 0 || h <= 0)
     {
         return;
     }
     w0 = w < 1024 - x ? w : 1024 - x;
-    h0 = h < VRAM_H - y ? h : VRAM_H - y;
+    h0 = h < psx_vram_h - y ? h : psx_vram_h - y;
     fn(x, y, w0, h0, 0, 0, arg);
     if (w > w0)
     {
@@ -1129,7 +1132,7 @@ void d3d_move(int sx, int sy, int dx, int dy, int w, int h)
 
     EnterCriticalSection(&lock);
     flush();
-    if (is_dirty(sx, sy, w > 1024 ? 1024 : w, h > VRAM_H ? VRAM_H : h))
+    if (is_dirty(sx, sy, w > 1024 ? 1024 : w, h > psx_vram_h ? psx_vram_h : h))
     {
         sync_read();
     }
@@ -1146,7 +1149,7 @@ void d3d_move(int sx, int sy, int dx, int dy, int w, int h)
 static void readback(void)
 {
     D3D11_MAPPED_SUBRESOURCE m;
-    D3D11_RECT sc = {0, 0, 1024, VRAM_H};
+    D3D11_RECT sc = {0, 0, 1024, psx_vram_h};
     ID3D11ShaderResourceView *srv;
     Consts c;
     int y;
@@ -1154,12 +1157,12 @@ static void readback(void)
     srv = whole_vram();
     memset(&c, 0, sizeof(c));
     set_consts(&c);
-    bind_target(enc_rtv, srv, NULL, 1024, VRAM_H);
+    bind_target(enc_rtv, srv, NULL, 1024, psx_vram_h);
     run_pass(ps_encode, &sc);
     ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)staging_tex, (ID3D11Resource *)enc_tex);
     if (SUCCEEDED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)staging_tex, 0, D3D11_MAP_READ, 0, &m)))
     {
-        for (y = 0; y < VRAM_H; y++)
+        for (y = 0; y < psx_vram_h; y++)
         {
             memcpy(&readback_buf[y * 1024], (const uint8_t *)m.pData + y * m.RowPitch, 2048);
         }
@@ -1177,7 +1180,7 @@ void d3d_store(int x, int y, int w, int h, uint16_t *dst)
     {
         for (i = 0; i < w; i++)
         {
-            *dst++ = readback_buf[((y + j) & VRAM_YMASK) * 1024 + ((x + i) & 1023)];
+            *dst++ = readback_buf[((y + j) & psx_vram_ymask) * 1024 + ((x + i) & 1023)];
         }
     }
     LeaveCriticalSection(&lock);

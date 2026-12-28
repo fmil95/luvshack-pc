@@ -288,11 +288,11 @@ static void cmd_env(uint32_t w)
             break;
         case 0xE3:
             st.clip_x0 = w & 0x3FF;
-            st.clip_y0 = (w >> 10) & VRAM_YMASK;
+            st.clip_y0 = (w >> 10) & psx_vram_ymask;
             break;
         case 0xE4:
             st.clip_x1 = w & 0x3FF;
-            st.clip_y1 = (w >> 10) & VRAM_YMASK;
+            st.clip_y1 = (w >> 10) & psx_vram_ymask;
             break;
         case 0xE5:
             draw_ofs_x = (int32_t)(w << 21) >> 21;
@@ -465,7 +465,7 @@ DRAWENV *PutDrawEnv(DRAWENV *env)
     st.clip_x1 = env->clip.x + env->clip.w - 1;
     st.clip_y1 = env->clip.y + env->clip.h - 1;
     if (st.clip_x1 > 1023) st.clip_x1 = 1023;
-    if (st.clip_y1 > VRAM_H - 1) st.clip_y1 = VRAM_H - 1;
+    if (st.clip_y1 > psx_vram_h - 1) st.clip_y1 = psx_vram_h - 1;
     draw_ofs_x = env->ofs[0];
     draw_ofs_y = env->ofs[1];
     set_tpage((env->tpage & 0x9FF) | (env->dtd ? 0x200 : 0) | (env->dfe ? 0x400 : 0));
@@ -538,7 +538,7 @@ int psx_gpu_display(int *x, int *y, int *w, int *h, int *rgb24)
         return 0;
     }
     *x = d.disp.x & 1023;
-    *y = d.disp.y & VRAM_YMASK;
+    *y = d.disp.y & psx_vram_ymask;
     *w = d.disp.w > 1024 ? 1024 : d.disp.w;
     *h = d.disp.h > 512 ? 512 : d.disp.h;
     *rgb24 = d.isrgb24;
@@ -570,7 +570,7 @@ int ResetGraph(int mode)
     {
         memset(&st, 0, sizeof(st));
         st.clip_x1 = 1023;
-        st.clip_y1 = VRAM_H - 1;
+        st.clip_y1 = psx_vram_h - 1;
         draw_ofs_x = draw_ofs_y = 0;
     }
     drawsync_pending = 0;
@@ -624,7 +624,7 @@ int LoadImage(RECT *rect, u_long *p)
 {
     if (rect->w > 0 && rect->h > 0)
     {
-        render_load(rect->x & 1023, rect->y & VRAM_YMASK, rect->w, rect->h, (const uint16_t *)p);
+        render_load(rect->x & 1023, rect->y & psx_vram_ymask, rect->w, rect->h, (const uint16_t *)p);
     }
     drawsync_pending = 1;
     return 0;
@@ -634,7 +634,7 @@ int StoreImage(RECT *rect, u_long *p)
 {
     if (rect->w > 0 && rect->h > 0)
     {
-        render_store(rect->x & 1023, rect->y & VRAM_YMASK, rect->w, rect->h, (uint16_t *)p);
+        render_store(rect->x & 1023, rect->y & psx_vram_ymask, rect->w, rect->h, (uint16_t *)p);
     }
     drawsync_pending = 1;
     return 0;
@@ -644,7 +644,7 @@ int MoveImage(RECT *rect, int x, int y)
 {
     if (rect->w > 0 && rect->h > 0)
     {
-        render_move(rect->x & 1023, rect->y & VRAM_YMASK, x & 1023, y & VRAM_YMASK, rect->w, rect->h);
+        render_move(rect->x & 1023, rect->y & psx_vram_ymask, x & 1023, y & psx_vram_ymask, rect->w, rect->h);
     }
     drawsync_pending = 1;
     return 0;

@@ -113,8 +113,12 @@ typedef struct
  * size; falls back to software. Returns 1 when the hardware backend runs. */
 int render_init(int hardware, int scale);
 
-#define VRAM_H     512
-#define VRAM_YMASK 511
+/* Hor+ (display=horplus): the game's picture is psx_wide_w pixels wide instead
+ * of 320 (0: off), in two buffers below the PS1's own 512 lines of VRAM. */
+extern int psx_wide_w;
+extern int psx_vram_h;     /* lines of VRAM: 512, or more for the wide buffers */
+extern int psx_vram_ymask; /* what a line number wraps at: 511 or 1023 */
+#define VRAM_MAX_H 1024
 
 /* luvshack.ini video options (platform.c) */
 extern int psx_opt_pillarbox; /* pillarbox=: 1 keeps 4:3 with bars, 0 stretches to the window */

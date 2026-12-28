@@ -49,5 +49,14 @@ there when their controller is on, or when they have been given keys.
 | Square: leave, back | J or X | X |
 | Start: pause | Enter or Escape | Start |
 
-The picture is always 4:3, with black bars where the screen is wider. `pillarbox=0` in
-`luvshack.ini` stretches it to the whole screen instead.
+## Widescreen
+
+The picture is 4:3, with black bars where the screen is wider. With **Hor+** as the
+display (the launcher's choice at first), the three minigames whose world scrolls past
+the PS1's screen show more of it at the sides instead: Stampede, Parachute and Pizza
+Patrol. It is a borderless window; `horplus=1` in `luvshack.ini` does the same with any
+display. Every other screen is a painting that ends where the PS1's screen does, so
+those stay 4:3. Parachute goes no wider than its shore, which on screens wider than
+16:9 or so leaves narrow bars.
+
+`pillarbox=0` in `luvshack.ini` stretches the 4:3 picture to the whole screen.

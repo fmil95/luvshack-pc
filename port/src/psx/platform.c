@@ -106,7 +106,8 @@ static void trim(char *s)
 
 static int dump_frames; /* dump=N: save the screen every N vertical blanks */
 /* Video settings (written by launcher.exe):
- *   display=windowed | fullscreen | borderless
+ *   display=windowed | fullscreen | borderless | horplus (borderless, with a wider picture)
+ *   horplus=1                   the wider picture with any display=
  *   resolution=WIDTHxHEIGHT@HZ  window client size, or the monitor's mode in fullscreen
  *                               and borderless
  *   renderer=software | hardware */
@@ -118,6 +119,8 @@ enum
 };
 /* What is not in luvshack.ini is as the launcher has it at first (its main.c). */
 static int display_mode = DISPLAY_BORDERLESS;
+static int wide = 1; /* display=horplus */
+static int horplus;  /* horplus=1: with any display= */
 static int res_w = 960, res_h = 720, res_hz = 0; /* the display's own, when not given */
 static int res_given; /* resolution= was in the settings */
 static int render_hw = 1;    /* renderer=hardware (the default) or software */
@@ -126,6 +129,9 @@ int psx_opt_pillarbox = 1; /* pillarbox=0 stretches the picture instead */
 int psx_opt_dither = 0;
 int psx_opt_vsync = 1;
 int psx_opt_antialias = 0;
+int psx_wide_w;
+int psx_vram_h = 512;
+int psx_vram_ymask = 511;
 
 /* The disc image is the first command-line argument, else disc= in luvshack.ini, else what is in the disk folder. */
 static void load_config(int argc, char **argv)
@@ -177,9 +183,15 @@ static void load_config(int argc, char **argv)
             }
             if (strncmp(line, "display=", 8) == 0)
             {
+                wide = 0;
                 if (_stricmp(line + 8, "fullscreen") == 0)
                 {
                     display_mode = DISPLAY_FULLSCREEN;
+                }
+                else if (_stricmp(line + 8, "horplus") == 0)
+                {
+                    display_mode = DISPLAY_BORDERLESS;
+                    wide = 1;
                 }
                 else if (_stricmp(line + 8, "borderless") == 0)
                 {
@@ -189,6 +201,10 @@ static void load_config(int argc, char **argv)
                 {
                     display_mode = DISPLAY_WINDOWED;
                 }
+            }
+            if (strncmp(line, "horplus=", 8) == 0 && atoi(line + 8) != 0)
+            {
+                horplus = 1;
             }
             if (strncmp(line, "resolution=", 11) == 0)
             {
@@ -255,10 +271,62 @@ static RECT start_monitor(void)
     return mi.rcMonitor;
 }
 
+/* The width of the picture: the height stays 240, and the pixels square. */
+static void wide_init(void)
+{
+    int w = res_w, h = res_h;
+
+    if (!wide && !horplus)
+    {
+        return;
+    }
+    if (display_mode == DISPLAY_BORDERLESS && !res_given)
+    {
+        RECT rc = start_monitor();
+
+        w = rc.right - rc.left;
+        h = rc.bottom - rc.top;
+    }
+    w = (240 * w + h) / (2 * h) * 2;
+    if (w <= 320)
+    {
+        psx_log("hor+: the screen is not wider than 4:3\n");
+        return;
+    }
+    /* the PS1's limit for a polygon is 1023 pixels */
+    psx_wide_w = w > 960 ? 960 : w;
+    /* the two buffers side by side when they fit, else one above the other */
+    psx_vram_h = psx_wide_w <= 512 ? 768 : 1008;
+    psx_vram_ymask = 1023;
+    psx_log("hor+: a picture of %dx240\n", psx_wide_w);
+}
+
+PSXAPI int psx_wide_width(void)
+{
+    return psx_wide_w != 0 ? psx_wide_w : 320;
+}
+
+PSXAPI void psx_wide_buffer(int i, int *x, int *y)
+{
+    int side = psx_wide_w <= 512;
+
+    *x = side ? i * 512 : 0;
+    *y = 512 + (side ? 0 : i * 256);
+}
+
 void psx_fit(int cw, int ch, int w, int h, int *vx, int *vy, int *vw, int *vh)
 {
     int aw = 4, ah = 3, fill = !psx_opt_pillarbox;
 
+    if (psx_wide_w != 0 && w > 320)
+    {
+        /* square pixels; made for this window it fills it but for a rounding error */
+        int off = abs(cw * h - ch * w);
+
+        aw = w;
+        ah = h;
+        fill = fill || off <= ch * w / 50;
+    }
     *vw = cw;
     *vh = fill ? ch : cw * ah / aw;
     if (*vh > ch)
@@ -652,21 +720,21 @@ static void dump_frame_named(const char *prefix)
     /* LUVSHACK_VRAM=1: the whole of VRAM as well, as vram_NNNNNN.bmp */
     if (getenv("LUVSHACK_VRAM") != NULL)
     {
-        static uint32_t vram_pixels[1024 * VRAM_H];
+        static uint32_t vram_pixels[1024 * VRAM_MAX_H];
 
-        render_scanout(vram_pixels, 1024, 0, 0, 1024, VRAM_H, 0);
+        render_scanout(vram_pixels, 1024, 0, 0, 1024, psx_vram_h, 0);
         snprintf(path, sizeof(path), "%sdump\\vram_%06u.bmp", base_dir, (unsigned)psx_vblank_count);
         f = fopen(path, "wb");
         if (f == NULL)
         {
             return;
         }
-        fh.bfSize = fh.bfOffBits + 1024 * VRAM_H * 4;
+        fh.bfSize = fh.bfOffBits + 1024 * psx_vram_h * 4;
         ih.biWidth = 1024;
-        ih.biHeight = -VRAM_H;
+        ih.biHeight = -psx_vram_h;
         fwrite(&fh, sizeof(fh), 1, f);
         fwrite(&ih, sizeof(ih), 1, f);
-        fwrite(vram_pixels, 4, 1024 * VRAM_H, f);
+        fwrite(vram_pixels, 4, 1024 * psx_vram_h, f);
         fclose(f);
     }
 }
@@ -1221,6 +1289,7 @@ PSXAPI int psx_main(int argc, char **argv, void (*game)(void), void *image)
     SetUnhandledExceptionFilter(crash_handler);
     SetProcessDPIAware(); /* sizes are in real pixels: the resolution chosen is the one shown */
     load_config(argc, argv);
+    wide_init();
     if (render_scale <= 0)
     {
         /* VRAM drawn at about the height it is shown at */
