@@ -5,14 +5,14 @@
  * luvshack.ini keys written here (the game reads them in platform.c):
  *   disc=PATH of the Luv Shack (USA) .cue or .bin, or of a folder with it: the disk
  *     folder next to the launcher at first (../psx/disc.c). Asked for when it is not found
- *   display=windowed | fullscreen | borderless | horplus: borderless, and the minigames
- *     that scroll show more at the sides to fill a screen wider than 4:3
+ *   display=windowed | fullscreen | borderless
  *   resolution=WIDTHxHEIGHT@HZ
  *   renderer=software | hardware
  *   scaling=nearest | bilinear: how the picture is scaled to the window
  *   filter=off | bilinear: texture filtering (hardware renderer)
  *   antialias=0 | 2 | 4 | 8: samples a pixel (hardware renderer)
  *   scale=0 (auto) | 1..8: the hardware renderer's internal resolution
+ *   hide_loading=0 | 1: no CD-ROM in the corner while the game loads
  * and those of the controls (controls.c, ../psx/binds.c).
  * Every other line of the file is kept as it is.
  */
@@ -42,6 +42,7 @@ enum
     ID_SCALE,
     ID_DITHER,
     ID_VSYNC,
+    ID_HIDE_LOADING,
     ID_SCALING,
     ID_FILTER,
     ID_ANTIALIAS,
@@ -51,9 +52,9 @@ enum
     ID_PLAY
 };
 
-static const char *const display_keys[] = {"fullscreen", "horplus", "borderless", "windowed"};
-static const char *const display_names[] = {"Fullscreen", "Hor+", "Borderless", "Windowed"};
-#define DISPLAYS 4
+static const char *const display_keys[] = {"fullscreen", "borderless", "windowed"};
+static const char *const display_names[] = {"Fullscreen", "Borderless", "Windowed"};
+#define DISPLAYS 3
 static const char *const renderer_keys[] = {"software", "hardware"};
 static const char *const renderer_names[] = {"Software", "Direct3D 11"};
 static const char *const scaling_keys[] = {"nearest", "bilinear"};
@@ -75,11 +76,11 @@ static int mode_count;
 
 static char ini_path[MAX_PATH];
 static char exe_dir[MAX_PATH];
-#define DEFAULT_DISPLAY 1 /* Hor+ */
+#define DEFAULT_DISPLAY 0 /* fullscreen */
 #define TITLE "South Park: Chef's Luv Shack"
 
 static HWND display_box, resolution_box, renderer_box, scale_box;
-static HWND dither_check, vsync_check;
+static HWND dither_check, vsync_check, hide_loading_check;
 static HWND version_text, update_button, play_button;
 static int starting; /* the game was started and its window is not there yet */
 static int updating; /* 1: looking for an update, 2: installing it */
@@ -204,7 +205,8 @@ static int ini_save(const char *disc, const char *display, const char *resolutio
                 strncmp(line, "renderer=", 9) == 0 || strncmp(line, "scale=", 6) == 0 ||
                 strncmp(line, "dither=", 7) == 0 ||
                 strncmp(line, "vsync=", 6) == 0 || strncmp(line, "antialias=", 10) == 0 ||
-                strncmp(line, "scaling=", 8) == 0 || strncmp(line, "filter=", 7) == 0)
+                strncmp(line, "scaling=", 8) == 0 || strncmp(line, "filter=", 7) == 0 ||
+                strncmp(line, "hide_loading=", 13) == 0)
             {
                 continue;
             }
@@ -236,6 +238,7 @@ static int ini_save(const char *disc, const char *display, const char *resolutio
             resolution, renderer, scale_key, checked(dither_check), checked(vsync_check));
     fprintf(f, "scaling=%s\nfilter=%s\nantialias=%s\n", picked(scaling_box, scaling_keys), picked(filter_box, filter_keys),
             picked(antialias_box, antialias_keys));
+    fprintf(f, "hide_loading=%d\n", checked(hide_loading_check));
     fclose(f);
     return 1;
 }
@@ -353,14 +356,16 @@ static void fill_controls(void)
     ini_get("scale", value, sizeof(value));
     SendMessageA(scale_box, CB_SETCURSEL, find_key(scale_keys, 9, value, 0), 0); /* default: auto */
 
-    fill_box(scaling_box, scaling_names, scaling_keys, 2, "scaling", "bilinear");
+    fill_box(scaling_box, scaling_names, scaling_keys, 2, "scaling", "nearest");
     fill_box(filter_box, filter_names, filter_keys, 2, "filter", "off");
-    fill_box(antialias_box, antialias_names, antialias_keys, 4, "antialias", "0");
+    fill_box(antialias_box, antialias_names, antialias_keys, 4, "antialias", "8");
 
     ini_get("dither", value, sizeof(value));
     SendMessageA(dither_check, BM_SETCHECK, atoi(value) != 0 ? BST_CHECKED : BST_UNCHECKED, 0); /* default: off */
     ini_get("vsync", value, sizeof(value));
     SendMessageA(vsync_check, BM_SETCHECK, value[0] == '0' ? BST_UNCHECKED : BST_CHECKED, 0); /* default: on */
+    ini_get("hide_loading", value, sizeof(value));
+    SendMessageA(hide_loading_check, BM_SETCHECK, value[0] == '0' ? BST_UNCHECKED : BST_CHECKED, 0); /* default: on */
 
     update_enabled();
 }
@@ -580,7 +585,7 @@ static HWND add(HWND parent, const char *cls, const char *text, DWORD style, int
 }
 
 #define WIDTH   500
-#define HEIGHT  442
+#define HEIGHT  470
 #define GROUP_W (WIDTH - 24)
 
 static void create_controls(HWND hwnd)
@@ -611,17 +616,18 @@ static void create_controls(HWND hwnd)
     add(hwnd, "STATIC", "Antialiasing", SS_LEFT, lx, y + 4, 90, 20, 0);
     antialias_box = add(hwnd, "COMBOBOX", "", combo, cx, y, cw, 200, ID_ANTIALIAS);
     y += row;
-    vsync_check = add(hwnd, "BUTTON", "VSync", BS_AUTOCHECKBOX | WS_TABSTOP, cx, y + 2, 100, 20, ID_VSYNC);
-    dither_check = add(hwnd, "BUTTON", "Dithering", BS_AUTOCHECKBOX | WS_TABSTOP, cx + 182, y + 2, 100, 20, ID_DITHER);
+    vsync_check = add(hwnd, "BUTTON", "VSync", BS_AUTOCHECKBOX | WS_TABSTOP, lx, y + 2, 90, 20, ID_VSYNC);
+    dither_check = add(hwnd, "BUTTON", "Dithering", BS_AUTOCHECKBOX | WS_TABSTOP, cx, y + 2, 100, 20, ID_DITHER);
 
-    add(hwnd, "BUTTON", "Game", BS_GROUPBOX, 12, 326, GROUP_W, 62, 0);
+    add(hwnd, "BUTTON", "Game", BS_GROUPBOX, 12, 326, GROUP_W, 90, 0);
     add(hwnd, "STATIC", "Controls", SS_LEFT, lx, 356, 90, 20, 0);
     add(hwnd, "BUTTON", "Keyboard and Mouse", BS_PUSHBUTTON | WS_TABSTOP, cx, 351, 174, 25, ID_KEYS);
     add(hwnd, "BUTTON", "Joystick", BS_PUSHBUTTON | WS_TABSTOP, cx + 182, 351, 174, 25, ID_JOYSTICK);
+    hide_loading_check = add(hwnd, "BUTTON", "Hide loading CD-ROM", BS_AUTOCHECKBOX | WS_TABSTOP, lx, 386, 200, 20, ID_HIDE_LOADING);
 
-    version_text = add(hwnd, "STATIC", PORT_VERSION, SS_LEFT | SS_NOPREFIX, 14, 412, 200, 18, 0);
-    update_button = add(hwnd, "BUTTON", "Update", BS_PUSHBUTTON | WS_TABSTOP, WIDTH - 200, 402, 90, 28, ID_UPDATE);
-    play_button = add(hwnd, "BUTTON", "Play", BS_DEFPUSHBUTTON | WS_TABSTOP, WIDTH - 102, 402, 90, 28, ID_PLAY);
+    version_text = add(hwnd, "STATIC", PORT_VERSION, SS_LEFT | SS_NOPREFIX, 14, 440, 200, 18, 0);
+    update_button = add(hwnd, "BUTTON", "Update", BS_PUSHBUTTON | WS_TABSTOP, WIDTH - 200, 430, 90, 28, ID_UPDATE);
+    play_button = add(hwnd, "BUTTON", "Play", BS_DEFPUSHBUTTON | WS_TABSTOP, WIDTH - 102, 430, 90, 28, ID_PLAY);
     fill_controls();
 }
 

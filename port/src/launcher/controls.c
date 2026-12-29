@@ -17,7 +17,6 @@ enum
     ID_SLOT = 1000, /* + player, action, slot */
     ID_CONTROLLER = 2000,
     ID_DEFAULTS = 2010,
-    ID_SWAP
 };
 #define SLOT_ID(p, a, s) (ID_SLOT + ((p) * ACTIONS + (a)) * SLOTS + (s))
 #define SLOT_COUNT       (PLAYERS * ACTIONS * SLOTS)
@@ -242,22 +241,6 @@ static int take_message(const MSG *m)
 
 /* ---- the window ------------------------------------------------------------------ */
 
-/* players 1 and 2 */
-static void swap_players(void)
-{
-    unsigned short t[ACTIONS][SLOTS];
-    int n = c.binds.controller[0];
-
-    memcpy(t, c.binds.in[c.device][0], sizeof(t));
-    memcpy(c.binds.in[c.device][0], c.binds.in[c.device][1], sizeof(t));
-    memcpy(c.binds.in[c.device][1], t, sizeof(t));
-    if (c.device == DEV_JOY)
-    {
-        c.binds.controller[0] = c.binds.controller[1];
-        c.binds.controller[1] = n;
-    }
-}
-
 static LRESULT CALLBACK controls_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     int id = LOWORD(wp), p;
@@ -303,11 +286,6 @@ static LRESULT CALLBACK controls_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 case ID_DEFAULTS:
                     wait_for(-1);
                     binds_default(&c.binds, c.device);
-                    show_all();
-                    return 0;
-                case ID_SWAP:
-                    wait_for(-1);
-                    swap_players();
                     show_all();
                     return 0;
                 case IDOK:
@@ -402,7 +380,6 @@ static int add_controls(void)
     y += 18;
     y = add_group("Buttons", 0, ACTIONS, y) + 16;
     add("BUTTON", "Defaults", BS_PUSHBUTTON | WS_TABSTOP, 12, y, 90, 28, ID_DEFAULTS);
-    add("BUTTON", "Swap 1 and 2", BS_PUSHBUTTON | WS_TABSTOP, 110, y, 100, 28, ID_SWAP);
     add("BUTTON", "OK", BS_PUSHBUTTON | WS_TABSTOP, WIDTH - 200, y, 90, 28, IDOK);
     add("BUTTON", "Cancel", BS_PUSHBUTTON | WS_TABSTOP, WIDTH - 102, y, 90, 28, IDCANCEL);
     return y + 40;

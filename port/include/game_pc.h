@@ -46,6 +46,8 @@ float pc_margin(void);  /* how far past the PS1's edge the wide picture's is, in
 extern __declspec(dllimport) int psx_wide_width(void);
 extern __declspec(dllimport) void psx_wide_buffer(int i, int *x, int *y);
 
+extern int pc_hide_loading; /* hide_loading=1: no CD-ROM in the corner while the game loads (main.c) */
+
 /* How one item of a list names the next: words from here (libgpu.h) */
 extern __declspec(dllimport) unsigned char *psx_prim_base;
 #define PC_LINK(item) ((unsigned int)((unsigned char *)(item) - psx_prim_base) >> 2)

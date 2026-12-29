@@ -104,6 +104,7 @@ static void trim(char *s)
     }
 }
 
+#define ESCAPE_TWICE 1000 /* ms: Escape pressed again within them closes the game */
 static int dump_frames; /* dump=N: save the screen every N vertical blanks */
 /* Video settings (written by launcher.exe):
  *   display=windowed | fullscreen | borderless | horplus (borderless, with a wider picture)
@@ -118,9 +119,9 @@ enum
     DISPLAY_BORDERLESS
 };
 /* What is not in luvshack.ini is as the launcher has it at first (its main.c). */
-static int display_mode = DISPLAY_BORDERLESS;
-static int wide = 1; /* display=horplus */
-static int horplus;  /* horplus=1: with any display= */
+static int display_mode = DISPLAY_FULLSCREEN;
+static int wide;    /* display=horplus */
+static int horplus; /* horplus=1: with any display= */
 static int res_w = 960, res_h = 720, res_hz = 0; /* the display's own, when not given */
 static int res_given; /* resolution= was in the settings */
 static int render_hw = 1;    /* renderer=hardware (the default) or software */
@@ -128,8 +129,8 @@ static int render_scale = 0; /* scale=: VRAM resolution for it, 0 = from the scr
 int psx_opt_pillarbox = 1; /* pillarbox=0 stretches the picture instead */
 int psx_opt_dither = 0;
 int psx_opt_vsync = 1;
-int psx_opt_antialias = 0;
-int psx_opt_bilinear = 1; /* scaling=bilinear (the default) or nearest */
+int psx_opt_antialias = 8;
+int psx_opt_bilinear = 0; /* scaling=bilinear or nearest (the default) */
 int psx_opt_filter = 0;   /* filter=bilinear or off: textures, hardware renderer */
 int psx_wide_w;
 int psx_vram_h = 512;
@@ -552,6 +553,17 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (wp == VK_F4 && (GetKeyState(VK_MENU) & 0x8000))
             {
                 quit(0);
+            }
+            if (wp == VK_ESCAPE && !(lp & (1 << 30))) /* not when it is held */
+            {
+                static DWORD last;
+                DWORD now = GetTickCount();
+
+                if (last != 0 && now - last < ESCAPE_TWICE)
+                {
+                    quit(0);
+                }
+                last = now;
             }
             pad_key(wp, lp, 1);
             return 0;

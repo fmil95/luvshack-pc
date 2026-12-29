@@ -44,26 +44,30 @@ there when their controller is on, or when they have been given keys.
 
 | | Keyboard (player 1) | Controller |
 | --- | --- | --- |
-| Move | arrows or WASD | D-pad or left stick |
-| Cross: accept, join | K or Space | A |
-| Square: leave, back | J or X | X |
-| Start: pause | Enter or Escape | Start |
+| Move | arrows | D-pad or left stick |
+| Cross: accept, join | Z | A |
+| Square: leave, back | S | X |
+| Start: pause | V or Backspace | Start |
+
+Pressing Escape twice within a second closes the game.
+
+**Hide loading CD-ROM** in the launcher (on at first) takes away the disc that fills up in the corner while
+the game loads; the last picture stays as it was.
 
 ## Smoothing
 
-- **Scaling**: how the finished picture is fitted to the window. Bilinear (at first) evens
-  out the sizes of the pixels; Nearest keeps them hard.
+- **Scaling**: how the finished picture is fitted to the window. Nearest (at first)
+  keeps the pixels hard; Bilinear evens out their sizes.
 - **Filtering**: Bilinear smooths the drawings themselves, inside and along their outlines.
   Off at first, as the art is flat colors and sharp lines. It needs the Direct3D 11
   renderer and an Internal Reso above 1x.
 
 ## Widescreen
 
-The picture is 4:3, with black bars where the screen is wider. With **Hor+** as the
-display (the launcher's choice at first), the three minigames whose world scrolls past
-the PS1's screen show more of it at the sides instead: Stampede, Parachute and Pizza
-Patrol. It is a borderless window; `horplus=1` in `luvshack.ini` does the same with any
-display. Every other screen is a painting that ends where the PS1's screen does, so
+The picture is 4:3, with black bars where the screen is wider. With
+`horplus=1` in `luvshack.ini` (there is no option for it in the launcher), the three
+minigames whose world scrolls past the PS1's screen show more of it at the sides
+instead: Stampede, Parachute and Pizza Patrol. Every other screen is a painting that ends where the PS1's screen does, so
 those stay 4:3. Parachute goes no wider than its shore, which on screens wider than
 16:9 or so leaves narrow bars.
 
