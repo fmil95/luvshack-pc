@@ -33,7 +33,20 @@ static void capture_header(void)
 
 static void fill(int i)
 {
+    static float level = 1.0f;
+    float to = psx_fade_level;
+
     spu_render(samples[i], FRAMES);
+    if (level < 1.0f || to < 1.0f) /* psx_fade: evenly from the last buffer's level */
+    {
+        int n;
+
+        for (n = 0; n < FRAMES * 2; n++)
+        {
+            samples[i][n] = (int16_t)(samples[i][n] * (level + (to - level) * (n / 2) / FRAMES));
+        }
+        level = to;
+    }
     if (capture != NULL)
     {
         fwrite(samples[i], 4, FRAMES, capture);

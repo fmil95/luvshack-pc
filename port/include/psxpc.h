@@ -29,6 +29,11 @@ PSXAPI void psx_wide_buffer(int i, int *x, int *y);
 /* The number after `key=` in luvshack.ini, or `fallback`. */
 PSXAPI int psx_setting(const char *key, int fallback);
 
+/* Whether Enter or Space was pressed since the last call. */
+PSXAPI int psx_skip_key(void);
+/* How much of the picture's light and of the sound gets out, 0 to 1. */
+PSXAPI void psx_fade(float level);
+
 PSX_DECLS_END
 
 #endif /* PSXPC_H */

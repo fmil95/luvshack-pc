@@ -51,7 +51,7 @@ static const char shader_src[] =
     "    int4 g_misc;  /* scale, rgb24, full colour (dither=0), OPT_ bits */\n"
     "    int4 g_rect;  /* pass parameter */\n"
     "    float4 g_vp;  /* present: viewport x, y, w, h */\n"
-    "    float4 g_col; /* fill colour */\n"
+    "    float4 g_col; /* fill colour; present: x, how much light */\n"
     "};\n"
     "Texture2D<float4> g_vram : register(t0);\n"
     "Texture2D<uint> g_upload : register(t1);\n"
@@ -323,12 +323,12 @@ static const char shader_src[] =
     "    t *= float2(g_rect.zw) * (g_misc.y != 0 ? 1.0 : float(g_misc.x));\n"
     "    if ((g_misc.w & 4) == 0)\n"
     "    {\n"
-    "        return float4(shown(int2(t)), 1.0);\n"
+    "        return float4(shown(int2(t)) * g_col.x, 1.0);\n"
     "    }\n"
     "    t -= 0.5;\n"
     "    int2 b = int2(floor(t));\n"
     "    float2 f = t - float2(b);\n"
-    "    return float4(lerp(lerp(shown(b), shown(b + int2(1, 0)), f.x),\n"
+    "    return float4(g_col.x * lerp(lerp(shown(b), shown(b + int2(1, 0)), f.x),\n"
     "                       lerp(shown(b + int2(0, 1)), shown(b + int2(1, 1)), f.x), f.y), 1.0);\n"
     "}\n";
 
@@ -1697,6 +1697,7 @@ void d3d_present(void *window, int on, int x, int y, int w, int h, int rgb24)
         c.vp[1] = (float)vy;
         c.vp[2] = (float)vw;
         c.vp[3] = (float)vh;
+        c.col[0] = psx_fade_level;
         set_consts(&c);
         bind_target(back_rtv, srv, NULL, cw, ch);
         sc.left = vx;

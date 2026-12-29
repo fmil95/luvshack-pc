@@ -125,6 +125,7 @@ add_executable(luvshack WIN32
     ${PORT}/src/game/main.c
     ${PORT}/src/game/overlays.c
     ${PORT}/src/game/wide.c
+    ${PORT}/src/game/logos.c
     ${GEN}/overlay_calls.asm
     $<TARGET_OBJECTS:game>)
 add_dependencies(luvshack overlay_names)

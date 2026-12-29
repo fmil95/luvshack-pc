@@ -133,8 +133,20 @@ int psx_opt_antialias = 8;
 int psx_opt_bilinear = 0; /* scaling=bilinear or nearest (the default) */
 int psx_opt_filter = 0;   /* filter=bilinear or off: textures, hardware renderer */
 int psx_wide_w;
+volatile float psx_fade_level = 1.0f;
+static volatile LONG skip_key;
 int psx_vram_h = 512;
 int psx_vram_ymask = 511;
+
+PSXAPI int psx_skip_key(void)
+{
+    return InterlockedExchange(&skip_key, 0);
+}
+
+PSXAPI void psx_fade(float level)
+{
+    psx_fade_level = level;
+}
 
 /* The disc image is the first command-line argument, else disc= in luvshack.ini, else what is in the disk folder. */
 static void load_config(int argc, char **argv)
@@ -554,6 +566,10 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             {
                 quit(0);
             }
+            if ((wp == VK_RETURN || wp == VK_SPACE) && !(lp & (1 << 30)))
+            {
+                InterlockedExchange(&skip_key, 1);
+            }
             if (wp == VK_ESCAPE && !(lp & (1 << 30))) /* not when it is held */
             {
                 static DWORD last;
@@ -779,6 +795,20 @@ static void save_slow_frame(void)
     }
 }
 
+/* The software renderer's fade (and the saved pictures') */
+static void fade_pixels(void)
+{
+    uint32_t level = (uint32_t)(psx_fade_level * 256.0f);
+    int i;
+
+    for (i = 0; level < 256 && i < frame_w * frame_h; i++)
+    {
+        uint32_t c = frame_pixels[i];
+
+        frame_pixels[i] = (((c & 0xFF00FF) * level >> 8) & 0xFF00FF) | (((c & 0xFF00) * level >> 8) & 0xFF00);
+    }
+}
+
 static void present(void)
 {
     HDC dc;
@@ -794,6 +824,7 @@ static void present(void)
         {
             frame_w = w;
             frame_h = h;
+            fade_pixels();
             dump_frame();
         }
         return;
@@ -802,6 +833,7 @@ static void present(void)
     {
         frame_w = w;
         frame_h = h;
+        fade_pixels();
     }
     else
     {

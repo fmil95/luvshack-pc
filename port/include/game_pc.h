@@ -48,6 +48,11 @@ extern __declspec(dllimport) void psx_wide_buffer(int i, int *x, int *y);
 
 extern int pc_hide_loading; /* hide_loading=1: no CD-ROM in the corner while the game loads (main.c) */
 
+/* Enter or Space skips the logos at the start, with a fade (logos.c) */
+void pc_screen_starts(int screen);
+void pc_screen_picture(void);
+int pc_logo_skipped(void); /* it is dark: the logo's screen can end */
+
 /* How one item of a list names the next: words from here (libgpu.h) */
 extern __declspec(dllimport) unsigned char *psx_prim_base;
 #define PC_LINK(item) ((unsigned int)((unsigned char *)(item) - psx_prim_base) >> 2)

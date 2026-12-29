@@ -49,7 +49,8 @@ there when their controller is on, or when they have been given keys.
 | Square: leave, back | S | X |
 | Start: pause | V or Backspace | Start |
 
-Pressing Escape twice within a second closes the game.
+Enter or Space skips each of the logos when the game starts. Pressing Escape twice within a
+second closes the game.
 
 **Hide loading CD-ROM** in the launcher (on at first) takes away the disc that fills up in the corner while
 the game loads; the last picture stays as it was.
