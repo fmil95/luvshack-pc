@@ -45,7 +45,7 @@ there when their controller is on, or when they have been given keys.
 | | Keyboard (player 1) | Controller |
 | --- | --- | --- |
 | Move | arrows | D-pad or left stick |
-| Cross: accept, join | Z | A |
+| Cross: accept, join | Z or Enter | A |
 | Square: leave, back | S | X |
 | Start: pause | V or Backspace | Start |
 

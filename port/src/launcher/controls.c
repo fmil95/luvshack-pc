@@ -83,6 +83,14 @@ static void wait_for(int slot)
     }
 }
 
+/* The game does nothing with Select, so its input can be another button's of the player too. */
+static int can_share(int slot, int other)
+{
+    int a = slot / SLOTS % ACTIONS, b = other / SLOTS % ACTIONS;
+
+    return slot / (ACTIONS * SLOTS) == other / (ACTIONS * SLOTS) && (a == ACT_SELECT) != (b == ACT_SELECT);
+}
+
 /* Gives the waiting box its input, and takes it from any other action. */
 static void assign(int input)
 {
@@ -90,7 +98,8 @@ static void assign(int input)
 
     for (i = 0; i < SLOT_COUNT; i++)
     {
-        if (*bind_of(i) != input || i == slot || (i / (ACTIONS * SLOTS) != player && c.device == DEV_JOY))
+        if (*bind_of(i) != input || i == slot || can_share(slot, i) ||
+            (i / (ACTIONS * SLOTS) != player && c.device == DEV_JOY))
         {
             continue;
         }
