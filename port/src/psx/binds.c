@@ -7,6 +7,8 @@
  *
  * and the same with 2, 3 and 4.
  *
+ *   controls=2                         which defaults were there when they were saved
+ *
  * Without a line, its default; what a line leaves out has
  * no key. A key without a name here is written as # and its code.
  */
@@ -197,10 +199,16 @@ static void parse(unsigned short in[ACTIONS][SLOTS], int device, char *text)
 
 static const char *const line_keys[2] = {"keys", "joystick"};
 
+/* The first Beta's default keys. Saved by it (no controls= line), nobody chose them, so
+ * they are today's: Enter is Cross too. */
+#define CONTROLS 2
+static const char beta_keys[] = "up:Up;down:Down;left:Left;right:Right;square:S;cross:Z;circle:X;triangle:D;"
+                                "l1:Q;r1:W;l2:E;r2:R;start:V,Backspace;select:C,Enter";
+
 void binds_load(Binds *b, const char *ini_path)
 {
     char line[LINE];
-    int d, p;
+    int d, p, beta = 0, version = 1;
     FILE *f = fopen(ini_path, "r");
 
     binds_default(b, DEV_KEYS);
@@ -219,6 +227,14 @@ void binds_load(Binds *b, const char *ini_path)
         }
         *value++ = 0;
         value[strcspn(value, "\r\n")] = 0;
+        if (strcmp(line, "controls") == 0)
+        {
+            version = atoi(value);
+        }
+        if (strcmp(line, "keys1") == 0)
+        {
+            beta = strcmp(value, beta_keys) == 0;
+        }
         for (p = 0; p < PLAYERS; p++)
         {
             char key[16];
@@ -241,6 +257,10 @@ void binds_load(Binds *b, const char *ini_path)
         }
     }
     fclose(f);
+    if (beta && version < CONTROLS)
+    {
+        memcpy(b->in[DEV_KEYS][0], default_keys, sizeof(default_keys));
+    }
 }
 
 static int is_ours(const char *line)
@@ -248,6 +268,10 @@ static int is_ours(const char *line)
     static const char *const keys[] = {"keys", "joystick", "controller"};
     int i;
 
+    if (strncmp(line, "controls=", 9) == 0)
+    {
+        return 1;
+    }
     for (i = 0; i < (int)(sizeof(keys) / sizeof(keys[0])); i++)
     {
         size_t n = strlen(keys[i]);
@@ -298,6 +322,7 @@ int binds_save(const Binds *b, const char *ini_path)
     {
         return 0;
     }
+    fprintf(f, "controls=%d\n", CONTROLS);
     fputs(text, f);
     for (d = 0; d < 2; d++)
     {
