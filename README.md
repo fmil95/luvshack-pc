@@ -52,6 +52,9 @@ there when their controller is on, or when they have been given keys.
 Enter or Space skips each of the logos when the game starts. Pressing Escape twice within a
 second closes the game.
 
+F12 saves a screenshot: the picture as large as the window shows it, without the black bars, as
+a `.png` in the `screenshots` folder next to the game.
+
 **Hide loading CD-ROM** in the launcher (on at first) takes away the disc that fills up in the corner while
 the game loads; the last picture stays as it was.
 
